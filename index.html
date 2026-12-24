@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#8f9fb8">
+<meta name="description" content="農曆八月初四到十五，十二個晚上的河邊烤肉。">
+<title>月下烤肉</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Huninn&family=LXGW+WenKai+TC:wght@700&display=swap" crossorigin="anonymous" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="probe" aria-hidden="true"></div>
+<canvas id="stage" aria-label="烤肉現場"></canvas>
+
+<header id="hud" hidden>
+  <button id="pause" class="ic" aria-label="暫停"></button>
+  <div class="right">
+    <div id="miss" role="img" hidden></div>
+    <div id="score" role="status" aria-label="愛心"></div>
+  </div>
+</header>
+
+<main id="home" hidden>
+  <h1>月下烤肉</h1>
+  <div class="menu">
+    <button id="start" class="btn main">開烤</button>
+    <div class="row">
+      <button id="slow" class="btn">慢慢烤</button>
+      <button id="endless" class="btn">烤通宵</button>
+      <button id="guests" class="ic" aria-label="來客簿"></button>
+      <button id="settings" class="ic" aria-label="設定"></button>
+    </div>
+  </div>
+</main>
+
+<section id="nights" aria-label="選擇夜晚" hidden>
+  <div class="bar"><button id="nights-back" class="ic" aria-label="返回"></button><h2>八月</h2></div>
+  <div id="moons"></div>
+</section>
+
+<div id="banner" role="status" hidden></div>
+<div id="veil" hidden><div id="sheet" role="dialog" aria-modal="true" tabindex="-1"></div></div>
+
+<script src="js/data.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/art-food.js"></script>
+<script src="js/art-guests.js"></script>
+<script src="js/scene.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

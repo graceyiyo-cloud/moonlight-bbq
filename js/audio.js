@@ -54,7 +54,6 @@
     leave: (t) => { tone(392, t, 0.22, 0.09, 'triangle'); tone(330, t + 0.17, 0.22, 0.09, 'triangle'); tone(262, t + 0.34, 0.35, 0.09, 'triangle'); },
     trash: (t) => { tone(210, t, 0.12, 0.14, 'triangle'); hiss(t, 0.18, 0.13, 900, 500); },
     merge: (t) => { tone(440, t, 0.14, 0.09); tone(660, t + 0.07, 0.22, 0.09); },
-    burnt: (t) => hiss(t, 0.9, 0.17, 3000, 1500),
     star: (t, n) => { const f = [659, 784, 1047][n || 0]; tone(f, t, 0.7, 0.13); tone(f * 2, t, 0.5, 0.045); },
     tap: (t) => tone(620, t, 0.07, 0.05),
   };

@@ -6,7 +6,7 @@
 
 ## 玩法
 - 食材拖到烤網上（或點盤子自動上架），點一下翻面，兩面都剛好再拖給客人；焦掉的丟進桶子
-- 食物下方的小刻度是朝下那面的熟度，綠色區間最好；兩面都剛好時會發亮
+- 熟度沒有刻度或提示，要自己看：朝下那面會從邊緣透出焦色，翻過來就看得到整面；煙變黑就是焦了
 - 點餐泡泡有醬汁記號的要刷醬：拖刷子刷過食物，或點醬罐再點食物
 - 炭火會慢慢變小，點扇子搧旺；搧過頭會竄火、更快焦。中間比四角熱
 - 吐司和五花肉都烤好後疊在一起就是吐司夾肉
@@ -18,9 +18,11 @@
 不需安裝或打包，改完直接重新整理。
 - `js/data.js` 食材、客人、每晚設定（難度都在這裡調）
 - `js/engine.js` 規則：火候、翻面、點餐、計分；`Bot` 是自動烤肉，首頁示範和測難度共用。不碰畫面，可用 Node 直接執行
-- `js/art-food.js`、`js/art-guests.js` 食材與動物插畫（Canvas 向量繪製）
+- `img/` 食材、炭火、烤網、木桌的寫實貼圖，由 `tools/shaders.js`（材質）和 `tools/bake.py`（出圖）產生，不要手動改圖。重做：`py tools/bake.py [名稱…]`，需要 Python 的 playwright
+- `js/photo.js` 載入貼圖，依熟度把相鄰兩階疊起來；圖載不到時改用 `js/art-food.js` 的插畫
+- `js/art-guests.js` 動物插畫（Canvas 向量繪製）
 - `js/scene.js` 版面與畫面、`js/audio.js` 即時合成的音效與音樂、`js/main.js` 手勢、介面、返回鍵、存檔
-- 新增食材：`data.js` 的 `FOODS` 加一筆，`art-food.js` 的 `DRAW` 加同名畫法
+- 新增食材：`data.js` 的 `FOODS` 加一筆，`tools/shaders.js` 的 `FOOD` 和 `art-food.js` 的 `DRAW` 各加同名畫法，`tools/bake.py` 與 `sw.js` 的清單加上名稱後重新出圖
 - 存檔在瀏覽器 localStorage（`moonlight-bbq.v1`）
 - 發布新版時把 `sw.js` 的快取版本號加一
 

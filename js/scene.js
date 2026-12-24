@@ -4,6 +4,7 @@
   const { mix, css } = BBQ.color;
   const TAU = Math.PI * 2;
   const FONT = 'Huninn, "Microsoft JhengHei", "PingFang TC", sans-serif';
+  const FAT = { pork: 1, sausage: 0.8, wing: 1 };     // 會滴油起火的食材
   const lerp = (a, b, t) => a + (b - a) * t;
   const back = (t) => { const s = 1.6; t -= 1; return t * t * ((s + 1) * t + s) + 1; };
   const seeded = (n) => () => { n = (n * 16807) % 2147483647; return n / 2147483647; };
@@ -76,12 +77,15 @@
       this.parts = []; this.pops = []; this.plateFood = [null, null, null];
       this.t = 0; this.drags = new Map(); this.demo = true; this.day = 15;
       this.fanSwing = 0; this.toolPulse = {}; this.shownFire = 1; this.shownP = 0;
+      BBQ.photo.load((n) => { if (n === 'smoke') this.tintSmoke(); if (this.sprites) this.sprites.clear(); this.bgKey = this.lid = null; });
       this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const mk = (rgbv) => { const k = document.createElement('canvas'); k.width = k.height = 64; const x = k.getContext('2d'), g = x.createRadialGradient(32, 32, 2, 32, 32, 32); g.addColorStop(0, `rgba(${rgbv},.55)`); g.addColorStop(0.6, `rgba(${rgbv},.18)`); g.addColorStop(1, `rgba(${rgbv},0)`); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return k; };
-      this.puff = mk('255,252,246'); this.soot = mk('74,64,62');
-      const r = seeded(77);
-      this.coals = Array.from({ length: 46 }, (_, i) => ({ u: ((i % 9) + 0.5 + (r() - 0.5) * 0.7) / 9, v: (Math.floor(i / 9) + 0.5 + (r() - 0.5) * 0.6) / 5.1, r: 15 + r() * 8, a: r() * 3, p: r() * 9, k: 0.7 + r() * 0.3 }));
-      this.coals = this.coals.filter((k) => k.v < 0.98);
+    }
+
+    // 煙有白煙和焦煙兩種顏色
+    tintSmoke() {
+      const im = BBQ.photo.get('smoke');
+      const mk = (col) => { const k = document.createElement('canvas'); k.width = im.width; k.height = im.height; const x = k.getContext('2d'); x.drawImage(im, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = col; x.fillRect(0, 0, k.width, k.height); return k; };
+      this.puff = mk('#ece6df'); this.soot = mk('#2f2928');
     }
 
     setGame(game, o) {
@@ -98,7 +102,7 @@
       const probe = getComputedStyle(document.getElementById('probe'));
       const inset = { top: parseFloat(probe.paddingTop) || 0, bottom: parseFloat(probe.paddingBottom) || 0 };
       this.L = layout(vw, vh, inset, this.game.cfg.foods, this.game.cfg, this.demo);
-      this.bgKey = null; this.sprites = new Map(); this.coalAt = -9;
+      this.bgKey = null; this.sprites = new Map(); this.lid = null;
     }
 
     // 食物與動物先畫成貼圖重複使用，手機才跑得順
@@ -114,8 +118,8 @@
       return k;
     }
     food(c, type, d, o) {
-      const D = Math.round(d * 24) / 24, s = Math.round((o.sauce || 0) * 4) / 4, pd = Math.round((o.porkD || 1) * 8) / 8, side = o.side || 0;
-      c.drawImage(this.sprite(`${type}|${D}|${s}|${side}|${pd}`, 220, -46, -46, 92, 92, (x) => BBQ.drawFood(x, type, D, { sauce: s, side, porkD: pd })), -46, -46, 92, 92);
+      const D = Math.round(d * 24) / 24, s = Math.round((o.sauce || 0) * 4) / 4, pd = Math.round((o.porkD || 1) * 8) / 8, side = o.side || 0, u = Math.round((o.under || 0) * 12) / 12;
+      c.drawImage(this.sprite(`${type}|${D}|${s}|${side}|${pd}|${u}`, 220, -46, -46, 92, 92, (x) => { x.imageSmoothingQuality = 'high'; BBQ.food(x, type, D, { sauce: s, side, porkD: pd, under: u }); }), -46, -46, 92, 92);
     }
     guest(c, kind, o) {
       if (o.chew > 0) return BBQ.drawGuest(c, kind, o);
@@ -149,109 +153,101 @@
         const y = ly(x) + 6, g = c.createRadialGradient(x, y, 1, x, y, 17); g.addColorStop(0, `rgba(255,226,160,${0.35 + p * 0.4})`); g.addColorStop(1, 'rgba(255,226,160,0)');
         c.fillStyle = g; c.fillRect(x - 17, y - 17, 34, 34); c.fillStyle = '#ffeec6'; c.beginPath(); c.ellipse(x, y, 3.1, 4, 0, 0, TAU); c.fill();
       }
-      // 草地
-      const lawn = c.createLinearGradient(0, hz, 0, H); lawn.addColorStop(0, css(mix('#a3b28f', '#7b8c78', p * 0.8))); lawn.addColorStop(1, css(mix('#b6c1a1', '#8a9a84', p * 0.8)));
-      c.fillStyle = lawn; c.fillRect(0, hz, W, H - hz);
-      c.lineCap = 'round';
-      for (let i = 0; i < W * H / 3600; i++) {
-        const x = r() * W, y = hz + 50 + r() * (H - hz - 50), f = r();
-        if (f < 0.13) { c.fillStyle = 'rgba(255,248,236,.75)'; for (let j = 0; j < 4; j++) { c.beginPath(); c.arc(x + Math.cos(j * 1.57) * 2.1, y + Math.sin(j * 1.57) * 2.1, 1.7, 0, TAU); c.fill(); } c.fillStyle = '#e3c07c'; c.beginPath(); c.arc(x, y, 1.3, 0, TAU); c.fill(); }
-        else { c.strokeStyle = `rgba(98,118,86,${0.18 + f * 0.2})`; c.lineWidth = 1.5; c.beginPath(); c.moveTo(x - 3, y); c.lineTo(x - 4.5, y - 5); c.moveTo(x, y); c.lineTo(x, y - 7); c.moveTo(x + 3, y); c.lineTo(x + 4.5, y - 5); c.stroke(); }
-      }
-      this.drawGrillBody(c);
-      if (!this.demo) { this.drawTray(c); }
+      this.drawWood(c, p);
+      if (!this.demo) this.drawTray(c, p);
     }
 
-    drawTable(c) {
-      const { W, table: y, tableH: h, seats } = this.L;
-      c.fillStyle = 'rgba(70,66,52,.2)'; c.fillRect(0, y + h - 4, W, 13);
-      const g = c.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, '#d9bf9f'); g.addColorStop(1, '#cbac89');
-      c.fillStyle = g; c.fillRect(0, y, W, h - 9);
-      c.strokeStyle = 'rgba(150,116,86,.32)'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(0, y + 12); c.lineTo(W, y + 12); c.moveTo(0, y + 23); c.lineTo(W, y + 23); c.stroke();
-      c.fillStyle = '#b08d6c'; c.fillRect(0, y + h - 9, W, 9);
-      c.fillStyle = 'rgba(255,246,230,.5)'; c.fillRect(0, y, W, 1.6);
-      for (const s of seats) {
-        c.fillStyle = 'rgba(110,80,58,.22)'; c.beginPath(); c.ellipse(s.x, y + 20, 34, 11.5, 0, 0, TAU); c.fill();
-        c.fillStyle = '#fbf6ec'; c.beginPath(); c.ellipse(s.x, y + 17, 33, 11, 0, 0, TAU); c.fill();
-        c.strokeStyle = '#b9c4b4'; c.lineWidth = 1.6; c.beginPath(); c.ellipse(s.x, y + 17, 27, 8, 0, 0, TAU); c.stroke();
+    // 木紋以鏡射相接鋪滿指定範圍
+    wood(c, x, y, w, h, k) {
+      const im = BBQ.photo.get('wood');
+      c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip();
+      c.fillStyle = '#7a5a40'; c.fillRect(x, y, w, h);
+      if (im) {
+        const z = 620 * k, x0 = x + w / 2 - z / 2;
+        for (let i = -Math.ceil(w / z / 2); i <= Math.ceil(w / z / 2); i++) for (let j = 0; j * z < h; j++) {
+          c.save(); c.translate(x0 + i * z + z / 2, y + j * z + z / 2); c.scale(i % 2 ? -1 : 1, j % 2 ? -1 : 1); c.drawImage(im, -z / 2 - 0.3, -z / 2 - 0.3, z + 0.6, z + 0.6); c.restore();
+        }
       }
+      c.restore();
     }
 
-    drawGrillBody(c) {
-      const { x, y, w, h, fr } = this.L.grill;
-      c.fillStyle = 'rgba(62,64,48,.24)'; c.beginPath(); c.roundRect(x - 2, y + 10, w + 4, h + 6, 30); c.fill();
-      // 把手
-      c.strokeStyle = '#8f6f58'; c.lineWidth = 9; c.lineCap = 'round';
-      for (const s of [-1, 1]) { const hx = s < 0 ? x : x + w; c.beginPath(); c.moveTo(hx, y + h * 0.36); c.quadraticCurveTo(hx + s * 13, y + h * 0.5, hx, y + h * 0.64); c.stroke(); }
-      const g = c.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, '#d6a9a2'); g.addColorStop(1, '#bd8a83');
-      c.fillStyle = g; c.beginPath(); c.roundRect(x, y, w, h, 26); c.fill();
-      c.strokeStyle = 'rgba(255,240,232,.6)'; c.lineWidth = 2; c.beginPath(); c.roundRect(x + 3, y + 3, w - 6, h - 6, 23); c.stroke();
-      c.fillStyle = '#4a403c'; c.beginPath(); c.roundRect(x + fr - 5, y + fr - 5, w - fr * 2 + 10, h - fr * 2 + 10, 17); c.fill();
+    drawWood(c, p) {
+      const { W, H, table: y, grill: G, seats } = this.L;
+      this.wood(c, 0, y, W, H - y, 1);
+      // 天色變暗，爐火把附近的桌面照亮
+      c.save(); c.globalCompositeOperation = 'multiply'; c.fillStyle = css(mix('#f3e9e4', '#8d88a0', p)); c.fillRect(0, y, W, H - y); c.restore();
+      const gx = G.x + G.w / 2, gy = G.y + G.h / 2, rr = G.w * 0.95;
+      c.save(); c.beginPath(); c.rect(0, y, W, H - y); c.clip(); c.globalCompositeOperation = 'lighter';
+      const warm = c.createRadialGradient(gx, gy, G.w * 0.3, gx, gy, rr); warm.addColorStop(0, `rgba(255,150,72,${0.2 + p * 0.16})`); warm.addColorStop(1, 'rgba(255,150,72,0)'); c.fillStyle = warm; c.fillRect(0, y, W, H - y); c.restore();
+      const edge = c.createLinearGradient(0, y, 0, y + 20); edge.addColorStop(0, 'rgba(24,14,10,.5)'); edge.addColorStop(1, 'rgba(24,14,10,0)'); c.fillStyle = edge; c.fillRect(0, y, W, 20);
+      for (const s of seats) this.dish(c, s.x, y + 18, 34, 0.34);
+      // 爐子落在桌上的影子
+      c.save(); c.shadowColor = 'rgba(16,8,4,.75)'; c.shadowBlur = 22 * this.dpr * this.L.s; c.shadowOffsetY = 9 * this.dpr * this.L.s; c.fillStyle = '#1a1412'; c.beginPath(); c.roundRect(G.x + 2, G.y + 2, G.w - 4, G.h - 4, 13); c.fill(); c.restore();
     }
 
-    // 炭火一秒重畫約 10 次就夠，有火苗時加快
-    coalLayer(c, fire) {
-      const { x, y, w, h } = this.L.grill, q = this.dpr * this.L.s;
-      if (!this.coalCv) this.coalCv = document.createElement('canvas');
-      const k = this.coalCv;
-      if (this.t - this.coalAt > (fire > 1.02 ? 0.045 : 0.1) || this.t < this.coalAt) {
-        this.coalAt = this.t;
-        const cw = Math.ceil(w * q), ch = Math.ceil(h * q);
-        if (k.width !== cw || k.height !== ch) { k.width = cw; k.height = ch; }
-        const g = k.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cw, ch); g.setTransform(q, 0, 0, q, -x * q, -y * q);
-        this.drawCoals(g, fire);
-      }
-      c.drawImage(k, x, y, k.width / q, k.height / q);
+    // 白瓷盤；flat 是上下壓扁的比例
+    dish(c, x, y, r, flat) {
+      const q = this.dpr * this.L.s;
+      c.save(); c.translate(x, y); c.scale(1, flat);
+      c.save(); c.shadowColor = 'rgba(20,10,6,.6)'; c.shadowBlur = 9 * q; c.shadowOffsetY = 4 * q; c.fillStyle = '#e9e2d6'; c.beginPath(); c.arc(0, 0, r, 0, TAU); c.fill(); c.restore();
+      const g = c.createLinearGradient(-r * 0.6, -r, r * 0.6, r); g.addColorStop(0, '#fffdf8'); g.addColorStop(0.55, '#ece5d9'); g.addColorStop(1, '#cfc5b6');
+      c.fillStyle = g; c.beginPath(); c.arc(0, 0, r, 0, TAU); c.fill();
+      const w = c.createLinearGradient(-r * 0.5, -r * 0.8, r * 0.5, r * 0.8); w.addColorStop(0, '#cdc3b4'); w.addColorStop(0.35, '#e8e1d5'); w.addColorStop(1, '#faf6ee');
+      c.fillStyle = w; c.beginPath(); c.arc(0, 0, r * 0.77, 0, TAU); c.fill();
+      c.strokeStyle = 'rgba(255,255,255,.75)'; c.lineWidth = 0.9; c.beginPath(); c.arc(0, 0, r - 0.8, Math.PI * 0.95, Math.PI * 1.65); c.stroke();
+      c.restore();
     }
 
-    drawCoals(c, fire) {
-      const { x, y, w, h, fr } = this.L.grill, iw = w - fr * 2, ih = h - fr * 2;
-      c.save();
-      c.beginPath(); c.roundRect(x + fr - 5, y + fr - 5, iw + 10, ih + 10, 17); c.clip();
-      for (const k of this.coals) {
-        const px = x + fr + k.u * iw, py = y + fr + k.v * ih;
-        const mid = 1 - Math.hypot(k.u - 0.5, (k.v - 0.5) * 0.7) * 1.15;
-        const e = clamp((fire - 0.18) * mid * 1.15 * k.k + Math.sin(this.t * 1.7 + k.p) * 0.07, 0, 1);
-        c.save(); c.translate(px, py); c.rotate(k.a);
-        c.fillStyle = css(mix('#5c504b', '#c9674a', e)); c.beginPath(); c.roundRect(-k.r, -k.r * 0.72, k.r * 2, k.r * 1.44, 7); c.fill();
-        c.fillStyle = css(mix('#665954', '#f0a56a', e), 0.9); c.beginPath(); c.roundRect(-k.r * 0.62, -k.r * 0.42, k.r * 1.1, k.r * 0.72, 5); c.fill();
-        c.restore();
+    // 爐框與烤網不會變，合成一張蓋在炭火上
+    makeLid() {
+      const { x, y, w, h, fr } = this.L.grill, q = this.dpr * this.L.s, m = 4, k = document.createElement('canvas'), ko = BBQ.photo.get('konro'), gr = BBQ.photo.get('grate');
+      k.width = Math.ceil((w + m * 2) * q); k.height = Math.ceil((h + m * 2) * q);
+      const c = k.getContext('2d'); c.imageSmoothingQuality = 'high'; c.scale(q, q); c.translate(m, m);
+      if (ko) {
+        const a = 56, b = 28 * fr / 18, X = [0, a, ko.width - a, ko.width], Y = [0, a, ko.height - a, ko.height], U = [0, b, w - b, w], V = [0, b, h - b, h];
+        for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) if (i !== 1 || j !== 1) c.drawImage(ko, X[i], Y[j], X[i + 1] - X[i], Y[j + 1] - Y[j], U[i], V[j], U[i + 1] - U[i] + 0.4, V[j + 1] - V[j] + 0.4);
+      } else { c.strokeStyle = '#c9b08c'; c.lineWidth = fr; c.beginPath(); c.roundRect(fr / 2, fr / 2, w - fr, h - fr, 10); c.stroke(); }
+      if (gr) { const u = (w - fr * 2) / 350, v = (h - fr * 2) / 262; c.drawImage(gr, fr - 3 * u, fr - 3 * v, 356 * u, 268 * v); }
+      return { k, x: x - m, y: y - m, w: k.width / q, h: k.height / q };
+    }
+
+    drawGrill(c, fire) {
+      const { x, y, w, h, fr } = this.L.grill, X = x + fr - 1, Y = y + fr - 1, w2 = w - fr * 2 + 2, h2 = h - fr * 2 + 2, t = this.t, P = BBQ.photo;
+      c.fillStyle = '#1b1614'; c.fillRect(X, Y, w2, h2);
+      const lay = (n, a) => { const im = P.get(n); if (im && a > 0.01) { c.globalAlpha = Math.min(1, a); c.drawImage(im, X, Y, w2, h2); } };
+      const hot = clamp((fire - 0.18) / 0.82, 0, 1), calm = this.calm ? 0 : 1;
+      lay('coal-0', 1); lay('coal-1', hot);
+      lay('coal-2', hot * (0.5 + 0.5 * Math.sin(t * 0.9) * calm));
+      lay('coal-3', clamp((fire - 0.95) / 0.35, 0, 1) * (0.75 + 0.25 * Math.sin(t * 5) * calm));
+      c.globalAlpha = 1; c.save(); c.beginPath(); c.rect(X, y - 14, w2, h2 + 14 + fr); c.clip(); c.globalCompositeOperation = 'lighter';
+      // 炭火忽明忽暗
+      for (let i = 0; i < 3; i++) {
+        const gx = X + w2 * (0.5 + 0.33 * Math.sin(t * 0.31 + i * 2.1)), gy = Y + h2 * (0.5 + 0.3 * Math.cos(t * 0.27 + i * 1.7)), r = w2 * 0.3, a = hot * (0.1 + 0.07 * Math.sin(t * (1.9 + i * 0.6) + i) * calm);
+        const g = c.createRadialGradient(gx, gy, 4, gx, gy, r); g.addColorStop(0, `rgba(255,120,40,${a})`); g.addColorStop(1, 'rgba(255,120,40,0)'); c.fillStyle = g; c.fillRect(gx - r, gy - r, r * 2, r * 2);
       }
-      c.globalCompositeOperation = 'lighter';
-      const g = c.createRadialGradient(x + w / 2, y + h / 2, 10, x + w / 2, y + h / 2, w * 0.56), a = clamp(fire - 0.25, 0, 1) * 0.34 * (1 + Math.sin(this.t * 3.1) * 0.06);
-      g.addColorStop(0, `rgba(240,140,80,${a})`); g.addColorStop(1, 'rgba(240,140,80,0)'); c.fillStyle = g; c.fillRect(x, y, w, h);
-      // 火太旺會竄出火苗
       const over = clamp((fire - 1.02) / 0.25, 0, 1);
-      if (over > 0) for (let i = 0; i < 9; i++) {
-        const fx = x + fr + iw * ((i + 0.5) / 9), fy = y + fr + ih * (0.3 + 0.6 * ((i * 37 % 10) / 10)), s = over * (0.7 + 0.4 * Math.sin(this.t * 9 + i * 2));
-        c.fillStyle = `rgba(255,176,92,${0.5 * over})`; c.beginPath(); c.moveTo(fx - 9 * s, fy); c.quadraticCurveTo(fx - 8 * s, fy - 15 * s, fx + Math.sin(this.t * 7 + i) * 4, fy - 34 * s); c.quadraticCurveTo(fx + 9 * s, fy - 14 * s, fx + 9 * s, fy); c.quadraticCurveTo(fx, fy + 7 * s, fx - 9 * s, fy); c.fill();
-      }
+      if (over > 0) for (let i = 0; i < 9; i++) this.flame(c, X + w2 * ((i + 0.5) / 9), Y + h2 * (0.42 + 0.55 * ((i * 37 % 10) / 10)), over * (0.75 + 0.3 * Math.sin(t * 6 + i * 2)), i);
+      for (const p of this.parts) if (p.type === 'flare' && p.t > 0) this.flame(c, p.x, p.y, Math.sin(p.t / p.life * Math.PI) * p.r, p.seed);
       c.restore();
-      // 烤網
-      c.lineCap = 'round';
-      const rows = Math.round(ih / 13);
-      for (const [off, col, lw] of [[1.6, 'rgba(40,32,30,.45)', 3], [0, '#b9b1aa', 2.4], [-0.6, 'rgba(255,255,255,.35)', 0.8]]) {
-        c.strokeStyle = col; c.lineWidth = lw; c.beginPath();
-        for (let i = 0; i <= rows; i++) { const gy = y + fr + ih * i / rows + off; c.moveTo(x + fr - 3, gy); c.lineTo(x + w - fr + 3, gy); }
-        for (const u of [0.25, 0.5, 0.75]) { const gx = x + fr + iw * u + off; c.moveTo(gx, y + fr - 3); c.lineTo(gx, y + h - fr + 3); }
-        c.stroke();
-      }
+      if (!this.lid) this.lid = this.makeLid();
+      c.drawImage(this.lid.k, this.lid.x, this.lid.y, this.lid.w, this.lid.h);
     }
 
-    drawTray(c) {
-      const { x, y, w, h } = this.L.tray;
-      c.fillStyle = 'rgba(62,64,48,.22)'; c.beginPath(); c.roundRect(x, y + 5, w, h, 20); c.fill();
-      const g = c.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, '#dcc4a6'); g.addColorStop(1, '#ceb18f');
-      c.fillStyle = g; c.beginPath(); c.roundRect(x, y, w, h, 20); c.fill();
-      c.save(); c.beginPath(); c.roundRect(x, y, w, h, 20); c.clip();
-      c.strokeStyle = 'rgba(150,116,86,.24)'; c.lineWidth = 1.3;
-      for (let i = 1; i < h / 15; i++) { c.beginPath(); c.moveTo(x, y + i * 15); c.bezierCurveTo(x + w * 0.3, y + i * 15 - 4, x + w * 0.6, y + i * 15 + 4, x + w, y + i * 15 - 1); c.stroke(); }
-      c.restore();
-      for (const p of this.L.plates) {
-        c.fillStyle = 'rgba(110,80,58,.24)'; c.beginPath(); c.arc(p.x, p.y + 3, p.r, 0, TAU); c.fill();
-        c.fillStyle = '#fbf6ec'; c.beginPath(); c.arc(p.x, p.y, p.r, 0, TAU); c.fill();
-        c.strokeStyle = '#d9cfbe'; c.lineWidth = 1.5; c.beginPath(); c.arc(p.x, p.y, p.r * 0.8, 0, TAU); c.stroke();
-      }
+    // 火苗，(x, y) 是根部
+    flame(c, x, y, k, seed) {
+      const im = BBQ.photo.get('flame'); if (!im || k <= 0.02) return;
+      const i = Math.floor((this.calm ? 0 : this.t * 13) + seed * 3) % 8, h = 58 * k, w = 36 * Math.sqrt(k);
+      c.globalAlpha = Math.min(1, k * 1.2); c.drawImage(im, i * 90, 0, 90, 140, x - w / 2, y - h, w, h); c.globalAlpha = 1;
+    }
+
+    drawTray(c, p) {
+      const { x, y, w, h } = this.L.tray, q = this.dpr * this.L.s;
+      c.save(); c.shadowColor = 'rgba(16,8,4,.6)'; c.shadowBlur = 12 * q; c.shadowOffsetY = 5 * q; c.fillStyle = '#4b3324'; c.beginPath(); c.roundRect(x, y, w, h, 14); c.fill(); c.restore();
+      c.save(); c.beginPath(); c.roundRect(x, y, w, h, 14); c.clip(); this.wood(c, x, y, w, h, 0.8);
+      c.globalCompositeOperation = 'multiply'; c.fillStyle = css(mix('#c79a7c', '#80667a', p)); c.fillRect(x, y, w, h); c.restore();
+      c.strokeStyle = 'rgba(30,17,11,.75)'; c.lineWidth = 6; c.beginPath(); c.roundRect(x + 3, y + 3, w - 6, h - 6, 12); c.stroke();
+      c.strokeStyle = 'rgba(255,214,170,.28)'; c.lineWidth = 1.2; c.beginPath(); c.roundRect(x + 1, y + 1, w - 2, h - 2, 14); c.stroke();
+      for (const d of this.L.plates) this.dish(c, d.x, d.y, d.r, 1);
     }
 
     drawMoon(c, p) {
@@ -277,7 +273,7 @@
 
     drawGuests(c) {
       const L = this.L, G = this.game;
-      c.save(); c.beginPath(); c.rect(0, 0, L.W, L.table + 4); c.clip();
+      c.save(); c.beginPath(); c.rect(0, 0, L.W, L.table + 1); c.clip();
       G.seats.forEach((g, i) => {
         if (!g) return;
         const s = L.seats[i], p = this.guestPose(g), left = g.maxPatience === Infinity ? 1 : g.patience / g.maxPatience;
@@ -333,24 +329,15 @@
       const turn = it.flip > 0 ? Math.cos(f * Math.PI) : 1;       // 前半看到舊面，後半看到新面
       const side = it.flip > 0 && f < 0.5 ? it.down : 1 - it.down;
       c.save(); c.translate(x, y);
-      if (!o.held) { c.fillStyle = 'rgba(30,22,20,.28)'; c.beginPath(); c.ellipse(0, 7 * k + 3, 29 * k * (1 - jump / 90), 17 * k * (1 - jump / 90), 0, 0, TAU); c.fill(); }
+      if (!o.held) { const w = 45 * k * (1 + jump / 120), h = 31 * k * (1 + jump / 120); c.globalAlpha = 1 - jump / 48; c.drawImage(this.shade(), 2 * k - w, 7 * k - h, w * 2, h * 2); c.globalAlpha = 1; }
       c.translate(0, -jump);
       c.rotate(((it.id * 37) % 13 - 6) / 60);
       c.scale(k, k * Math.max(0.12, Math.abs(turn)));
-      this.food(c, it.type, it.d[side], { sauce: it.sauce, side, porkD: it.porkD });
+      this.food(c, it.type, it.d[side], { sauce: it.sauce, side, porkD: it.porkD, under: it.flip > 0 ? 0 : it.d[1 - side] });
       c.restore();
     }
-
-    drawGauge(c, it, x, y) {
-      const w = 44, h = 8, m = 1.75, d = it.d[it.down], X = (v) => -w / 2 + w * clamp(v / m, 0, 1);
-      c.save(); c.translate(x, y);
-      c.fillStyle = 'rgba(58,48,46,.62)'; c.beginPath(); c.roundRect(-w / 2 - 2.5, -h / 2 - 1.5, w + 5, h + 3, 6); c.fill();
-      c.fillStyle = 'rgba(255,246,230,.22)'; c.beginPath(); c.roundRect(-w / 2, -h / 2 + 1, w, h - 2, 3); c.fill();
-      const good = BBQ.quality(d) === 'good';
-      c.fillStyle = good ? '#cfe0b6' : '#9fb58b'; c.beginPath(); c.roundRect(X(BBQ.GOOD[0]), -h / 2, X(BBQ.GOOD[1]) - X(BBQ.GOOD[0]), h, 3); c.fill();
-      c.fillStyle = d > BBQ.GOOD[1] ? '#e79a8c' : '#fff6e4'; c.beginPath(); c.arc(X(d), 0, good ? 5 : 4.2, 0, TAU); c.fill();
-      c.strokeStyle = 'rgba(58,48,46,.55)'; c.lineWidth = 1.2; c.stroke();
-      c.restore();
+    shade() {
+      return this.sprite('shade', 220, -32, -32, 64, 64, (x) => { const g = x.createRadialGradient(0, 0, 3, 0, 0, 32); g.addColorStop(0, 'rgba(10,5,3,.8)'); g.addColorStop(0.55, 'rgba(10,5,3,.5)'); g.addColorStop(1, 'rgba(10,5,3,0)'); x.fillStyle = g; x.fillRect(-32, -32, 64, 64); });
     }
 
     drawItems(c) {
@@ -359,59 +346,60 @@
       G.slots.forEach((it, i) => {
         if (!it || G.held.has(it)) return;
         const s = L.slots[i];
-        if (!this.demo && it.flip <= 0 && G.hearts(it) === 3) {
-          const g = c.createRadialGradient(s.x, s.y, 8, s.x, s.y, 42 * L.fk), a = 0.55 + Math.sin(this.t * 4 + i) * 0.12;
-          g.addColorStop(0, `rgba(255,240,196,${a})`); g.addColorStop(1, 'rgba(255,240,196,0)'); c.fillStyle = g; c.fillRect(s.x - 44, s.y - 44, 88, 88);
-        }
         this.drawItem(c, it, s.x, s.y - 4, L.fk);
       });
     }
 
-    drawGauges(c) {
-      const L = this.L, G = this.game;
-      G.slots.forEach((it, i) => { if (it && !G.held.has(it) && it.type !== 'sandwich' && it.flip < 0.4) this.drawGauge(c, it, L.slots[i].x, L.slots[i].y + L.grill.rh / 2 - 8); });
-    }
-
     // ---- 工具 ----
+    drop(c, blur, y) { const q = this.dpr * this.L.s; c.shadowColor = 'rgba(16,8,4,.6)'; c.shadowBlur = blur * q; c.shadowOffsetY = y * q; }
     drawJar(c, x, y, r, active, noBrush) {
-      const k = r / 34;
+      const k = r / 34, lin = (a, b, ...s) => { const g = c.createLinearGradient(a, 0, b, 0); s.forEach(([o, v]) => g.addColorStop(o, v)); return g; };
       c.save(); c.translate(x, y); c.scale(k, k);
-      if (active) { c.fillStyle = 'rgba(255,244,214,.55)'; c.beginPath(); c.arc(0, 0, 38, 0, TAU); c.fill(); }
-      c.fillStyle = 'rgba(62,64,48,.22)'; c.beginPath(); c.ellipse(0, 26, 25, 7, 0, 0, TAU); c.fill();
-      if (!noBrush) { c.save(); c.translate(3, -9); c.rotate(0.45); this.drawBrush(c, 0, 0, 0.8); c.restore(); }
-      c.fillStyle = '#f7efe1'; c.beginPath(); c.roundRect(-22, -16, 44, 43, 13); c.fill();
-      c.fillStyle = '#8f5237'; c.beginPath(); c.roundRect(-18.5, -7, 37, 30.5, 10); c.fill();
-      c.fillStyle = '#a96a49'; c.beginPath(); c.ellipse(0, -6.5, 18.5, 5, 0, 0, TAU); c.fill();
-      c.fillStyle = 'rgba(255,255,255,.38)'; c.beginPath(); c.roundRect(-14.5, 1, 5, 16, 3); c.fill();
-      c.strokeStyle = '#cdbda6'; c.lineWidth = 2; c.beginPath(); c.roundRect(-22, -16, 44, 43, 13); c.stroke();
+      if (active) { const g = c.createRadialGradient(0, 4, 14, 0, 4, 42); g.addColorStop(0, 'rgba(255,226,170,.75)'); g.addColorStop(1, 'rgba(255,226,170,0)'); c.fillStyle = g; c.fillRect(-42, -38, 84, 84); }
+      // 陶罐
+      c.save(); this.drop(c, 9, 4); c.fillStyle = '#d8cbb6'; c.beginPath(); c.moveTo(-21, -10); c.bezierCurveTo(-27, 4, -25, 22, -16, 27); c.quadraticCurveTo(0, 31, 16, 27); c.bezierCurveTo(25, 22, 27, 4, 21, -10); c.closePath(); c.fill(); c.restore();
+      c.fillStyle = lin(-25, 25, [0, '#a99a84'], [0.22, '#f6eedf'], [0.5, '#ded1bc'], [1, '#8d7d69']); c.beginPath(); c.moveTo(-21, -10); c.bezierCurveTo(-27, 4, -25, 22, -16, 27); c.quadraticCurveTo(0, 31, 16, 27); c.bezierCurveTo(25, 22, 27, 4, 21, -10); c.closePath(); c.fill();
+      c.fillStyle = '#5a2614'; c.beginPath(); c.moveTo(9, -8); c.quadraticCurveTo(15, -8, 15.5, -4); c.lineTo(15, 9); c.quadraticCurveTo(13, 13, 11, 9); c.lineTo(10, 0); c.closePath(); c.fill();
+      c.fillStyle = lin(-22, 22, [0, '#c9bba4'], [0.3, '#fffaf0'], [1, '#a89880']); c.beginPath(); c.ellipse(0, -11, 22, 9, 0, 0, TAU); c.fill();
+      const g = c.createLinearGradient(-10, -18, 10, -3); g.addColorStop(0, '#2c0f07'); g.addColorStop(0.6, '#6d2c14'); g.addColorStop(1, '#9a4a24'); c.fillStyle = g; c.beginPath(); c.ellipse(0, -10.5, 18, 6.6, 0, 0, TAU); c.fill();
+      c.fillStyle = 'rgba(255,226,190,.55)'; c.beginPath(); c.ellipse(-7, -12.4, 6, 1.3, -0.12, 0, TAU); c.fill();
+      if (!noBrush) { c.save(); c.beginPath(); c.rect(-40, -70, 90, 60); c.clip(); c.translate(3, -13); c.rotate(0.45); this.drawBrush(c, 0, 0, 0.8); c.restore(); }
       c.restore();
     }
     drawBrush(c, x, y, k) {
       c.save(); c.translate(x, y); c.scale(k, k);
-      c.fillStyle = '#c79f77'; c.beginPath(); c.roundRect(-4, -52, 8, 38, 4); c.fill();
-      c.fillStyle = '#b9b1aa'; c.fillRect(-7.5, -17, 15, 8);
-      c.fillStyle = '#8f5237'; c.beginPath(); c.moveTo(-8, -9); c.lineTo(8, -9); c.quadraticCurveTo(10, 5, 5, 11); c.quadraticCurveTo(0, 8, -5, 11); c.quadraticCurveTo(-10, 5, -8, -9); c.fill();
+      const lin = (w, ...s) => { const g = c.createLinearGradient(-w, 0, w, 0); s.forEach((v, i) => g.addColorStop(i / (s.length - 1), v)); return g; };
+      c.fillStyle = lin(4, '#8a5a36', '#dcae7c', '#a8743f', '#6f4526'); c.beginPath(); c.roundRect(-4, -52, 8, 38, 4); c.fill();
+      c.fillStyle = lin(7.5, '#6d6a68', '#f2efec', '#a5a09c', '#5d5957'); c.fillRect(-7.5, -17, 15, 8); c.fillStyle = 'rgba(30,24,20,.35)'; c.fillRect(-7.5, -14, 15, 0.8); c.fillRect(-7.5, -11.4, 15, 0.8);
+      c.fillStyle = lin(9, '#6f3318', '#a65a30', '#5a2411'); c.beginPath(); c.moveTo(-8, -9); c.lineTo(8, -9); c.quadraticCurveTo(10, 5, 5, 11); c.quadraticCurveTo(0, 8, -5, 11); c.quadraticCurveTo(-10, 5, -8, -9); c.fill();
+      c.strokeStyle = 'rgba(40,14,6,.5)'; c.lineWidth = 0.7; c.beginPath(); for (let i = -3; i <= 3; i++) { c.moveTo(i * 2.2, -8); c.lineTo(i * 2, 8); } c.stroke();
       c.restore();
     }
     drawFan(c, x, y, r, swing, call) {
       const k = r / 34;
       c.save(); c.translate(x, y + 18 * k); c.rotate(Math.sin(swing * 15) * swing * 0.55 + (call ? Math.sin(this.t * 7) * 0.13 : 0)); c.scale(k, k);
-      c.fillStyle = 'rgba(62,64,48,.18)'; c.beginPath(); c.ellipse(2, -17, 27, 25, 0, 0, TAU); c.fill();
-      c.fillStyle = '#a98462'; c.beginPath(); c.roundRect(-3.5, 2, 7, 18, 3.5); c.fill();
-      c.fillStyle = '#f5e9d2'; c.beginPath(); c.ellipse(0, -20, 27, 24, 0, 0, TAU); c.fill(); c.strokeStyle = '#c3a27d'; c.lineWidth = 2.4; c.stroke();
-      c.strokeStyle = 'rgba(195,162,125,.5)'; c.lineWidth = 1.2; c.beginPath(); for (const a of [-0.9, -0.45, 0, 0.45, 0.9]) { c.moveTo(0, 3); c.lineTo(Math.sin(a) * 26, -20 - Math.cos(a) * 22); } c.stroke();
-      c.fillStyle = '#e8b9a0'; c.beginPath(); c.arc(0, -21, 9, 0, TAU); c.fill();
+      const h = c.createLinearGradient(-4, 0, 4, 0); h.addColorStop(0, '#8b6237'); h.addColorStop(0.4, '#dcb27a'); h.addColorStop(1, '#7a5229');
+      c.save(); this.drop(c, 9, 5); c.fillStyle = h; c.beginPath(); c.roundRect(-3.5, 0, 7, 21, 3.5); c.fill(); c.fillStyle = '#e8d6b4'; c.beginPath(); c.ellipse(0, -20, 27, 24, 0, 0, TAU); c.fill(); c.restore();
+      const g = c.createLinearGradient(-20, -40, 20, 2); g.addColorStop(0, '#fbf3e0'); g.addColorStop(0.55, '#ecdcbc'); g.addColorStop(1, '#c9b187'); c.fillStyle = g; c.beginPath(); c.ellipse(0, -20, 27, 24, 0, 0, TAU); c.fill();
+      c.save(); c.clip();
+      c.fillStyle = 'rgba(196,104,78,.8)'; c.beginPath(); c.arc(0, -22, 9.5, 0, TAU); c.fill();
+      // 竹骨
+      for (let a = -1.15; a <= 1.16; a += 0.23) { const ex = Math.sin(a) * 40, ey = 3 - Math.cos(a) * 52; c.strokeStyle = 'rgba(120,84,44,.42)'; c.lineWidth = 1.1; c.beginPath(); c.moveTo(0, 3); c.lineTo(ex, ey); c.stroke(); c.strokeStyle = 'rgba(255,252,240,.5)'; c.lineWidth = 0.7; c.beginPath(); c.moveTo(-0.9, 3); c.lineTo(ex - 0.9, ey); c.stroke(); }
+      c.restore();
+      c.strokeStyle = '#9a713f'; c.lineWidth = 2; c.beginPath(); c.ellipse(0, -20, 27, 24, 0, 0, TAU); c.stroke(); c.strokeStyle = 'rgba(255,236,200,.6)'; c.lineWidth = 0.7; c.beginPath(); c.ellipse(0, -20, 27.4, 24.4, 0, Math.PI * 0.95, Math.PI * 1.7); c.stroke();
+      c.fillStyle = h; c.beginPath(); c.roundRect(-3.5, 0, 7, 21, 3.5); c.fill();
       c.restore();
     }
     drawBin(c, x, y, r, open) {
       const k = r / 34 * (open ? 1.12 : 1);
       c.save(); c.translate(x, y); c.scale(k, k);
-      c.fillStyle = 'rgba(62,64,48,.22)'; c.beginPath(); c.ellipse(0, 25, 24, 7, 0, 0, TAU); c.fill();
-      c.strokeStyle = '#8b959b'; c.lineWidth = 2.6; c.beginPath(); c.arc(0, -12, 23, Math.PI * 1.08, Math.PI * 1.92); c.stroke();
-      c.fillStyle = '#a9b4ba'; c.beginPath(); c.moveTo(-24, -12); c.lineTo(24, -12); c.lineTo(18, 22); c.quadraticCurveTo(0, 29, -18, 22); c.closePath(); c.fill();
-      c.fillStyle = 'rgba(255,255,255,.28)'; c.beginPath(); c.moveTo(-17, -6); c.lineTo(-10, -6); c.lineTo(-8, 21); c.lineTo(-13, 20); c.closePath(); c.fill();
-      c.strokeStyle = 'rgba(110,122,130,.5)'; c.lineWidth = 1.6; c.beginPath(); c.moveTo(-21, 3); c.quadraticCurveTo(0, 9, 21, 3); c.stroke();
-      c.fillStyle = '#57504f'; c.beginPath(); c.ellipse(0, -12, 24, 7.5, 0, 0, TAU); c.fill(); c.strokeStyle = '#c5cdd1'; c.lineWidth = 2.6; c.stroke();
+      const body = () => { c.beginPath(); c.moveTo(-24, -12); c.lineTo(24, -12); c.lineTo(18, 22); c.quadraticCurveTo(0, 29, -18, 22); c.closePath(); };
+      c.save(); this.drop(c, 9, 4); c.fillStyle = '#7d8488'; body(); c.fill(); c.restore();
+      const g = c.createLinearGradient(-24, 0, 24, 0); for (const [o, v] of [[0, '#5d6468'], [0.14, '#aab2b6'], [0.26, '#f0f3f4'], [0.4, '#a3abaf'], [0.66, '#7c8489'], [0.86, '#b4bbbf'], [1, '#4d5458']]) g.addColorStop(o, v);
+      c.fillStyle = g; body(); c.fill();
+      for (const [dy, w] of [[4, 21.4], [16, 19.2]]) { c.strokeStyle = 'rgba(40,46,50,.5)'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(-w, dy); c.quadraticCurveTo(0, dy + 6.5, w, dy); c.stroke(); c.strokeStyle = 'rgba(255,255,255,.45)'; c.lineWidth = 0.8; c.beginPath(); c.moveTo(-w, dy + 1.3); c.quadraticCurveTo(0, dy + 7.8, w, dy + 1.3); c.stroke(); }
+      const d = c.createLinearGradient(0, -20, 0, -4); d.addColorStop(0, '#0f0d0c'); d.addColorStop(1, '#4b4745'); c.fillStyle = d; c.beginPath(); c.ellipse(0, -12, 24, 7.5, 0, 0, TAU); c.fill(); c.strokeStyle = '#cfd5d8'; c.lineWidth = 2; c.stroke();
+      c.strokeStyle = '#3f4549'; c.lineWidth = 2.6; c.beginPath(); c.ellipse(0, -11, 24.5, 17, 0, Math.PI * 0.04, Math.PI * 0.96); c.stroke(); c.strokeStyle = '#dfe4e6'; c.lineWidth = 1.2; c.beginPath(); c.ellipse(-0.3, -11.4, 24.5, 17, 0, Math.PI * 0.04, Math.PI * 0.96); c.stroke();
       c.restore();
     }
 
@@ -455,7 +443,9 @@
       G.slots.forEach((it, i) => {
         if (!it || G.held.has(it)) return;
         const d = it.d[it.down], s = L.slots[i];
-        if (Math.random() < dt * rate * (d > 0.35 ? 2.6 : 0.8)) this.emit({ type: d > BBQ.BURNT || it.d[1 - it.down] > BBQ.BURNT ? 'soot' : 'puff', x: s.x + (Math.random() - 0.5) * 34, y: s.y - 10, vx: 5, vy: -30 - Math.random() * 16, r: 9 + Math.random() * 7, life: 1.8 });
+        const soot = d > BBQ.BURNT || it.d[1 - it.down] > BBQ.BURNT, k = Math.random;
+        if (k() < dt * rate * (soot ? 4 : 0.7 + Math.min(d, 1.4) * 2)) this.emit({ type: soot ? 'soot' : 'puff', x: s.x + (k() - 0.5) * 34, y: s.y - 8, vx: 4 + k() * 6, vy: -28 - k() * 18, r: 10 + k() * 9, life: 2.1, seed: Math.floor(k() * 5), a: k() * 6, w: (k() - 0.5) * 1.1 });
+        if (FAT[it.type] && d > 0.4 && k() < dt * rate * G.fire * 0.35 * FAT[it.type]) this.emit({ type: 'flare', x: s.x + (k() - 0.5) * 48, y: s.y + 20 + k() * 8, r: 0.5 + k() * 0.4, life: 0.5, seed: Math.floor(k() * 8) });
         if (Math.random() < dt * rate * G.fire * 0.8) this.emit({ type: 'dot', x: s.x + (Math.random() - 0.5) * 50, y: s.y + 8, vx: (Math.random() - 0.5) * 22, vy: -46, r: 1.4, life: 0.6, col: '#f5b47a' });
       });
       for (const p of this.parts) { p.t += dt; if (p.t > 0) { p.x += p.vx * dt; p.y += p.vy * dt; if (p.type === 'dot') p.vy += 70 * dt; } }
@@ -468,7 +458,8 @@
       for (const p of this.parts) {
         if (p.t < 0) continue;
         const u = p.t / p.life;
-        if (p.type === 'puff' || p.type === 'soot') { const r = p.r * (1 + u * 1.7); c.globalAlpha = Math.sin(u * Math.PI) * (p.type === 'soot' ? 0.7 : 0.5); c.drawImage(p.type === 'soot' ? this.soot : this.puff, p.x - r, p.y - r, r * 2, r * 2); }
+        if (p.type === 'flare') continue;
+        if (p.type === 'puff' || p.type === 'soot') { const im = p.type === 'soot' ? this.soot : this.puff, r = p.r * (1.1 + u * 2.3); if (!im) continue; c.save(); c.globalAlpha = Math.sin(Math.sqrt(u) * Math.PI) * (p.type === 'soot' ? 0.75 : 0.42); c.translate(p.x, p.y); c.rotate((p.a || 0) + (p.w || 0) * p.t); c.drawImage(im, (p.seed || 0) * 128, 0, 128, 128, -r, -r, r * 2, r * 2); c.restore(); }
         else if (p.type === 'heart') { c.globalAlpha = Math.min(1, (1 - u) * 2.5); c.fillStyle = '#d98f8a'; heart(c, p.x, p.y, p.r * back(Math.min(1, u * 5))); c.fill(); c.strokeStyle = '#fdf6ea'; c.lineWidth = 1.6; c.stroke(); }
         else { c.globalAlpha = 1 - u; c.fillStyle = p.col; c.beginPath(); c.arc(p.x, p.y, p.r, 0, TAU); c.fill(); }
       }
@@ -508,12 +499,10 @@
       c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(this.bg, 0, 0);
       const k = this.dpr * L.s; c.setTransform(k, 0, 0, k, 0, 0);
       this.drawMoon(c, this.demo ? 0.5 : p);
-      this.drawGuests(c); this.drawTable(c); this.drawBubbles(c);
-      this.coalLayer(c, this.shownFire);
+      this.drawGuests(c); this.drawGrill(c, this.shownFire); this.drawBubbles(c);
       this.drawItems(c);
       if (!this.demo) this.drawTools(c);
       this.drawPuffs(c);
-      if (!this.demo) this.drawGauges(c);
       this.drawPops(c);
       this.drawDrags(c);
       if (hint) this.drawHint(c, hint);

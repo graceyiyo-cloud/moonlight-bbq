@@ -145,7 +145,7 @@
     b.innerHTML = `<b>${title}</b>${what ? `<canvas width="230" height="200"></canvas><span>${NEW_NAME[what] || BBQ.FOODS[what].name}</span>` : ''}`;
     if (what) {
       const c = b.querySelector('canvas').getContext('2d'); c.translate(115, 104); c.scale(2.5, 2.5);
-      if (what === 'sauce') scene.drawJar(c, 0, 4, 34); else if (what === 'fan') scene.drawFan(c, 0, 4, 34, 0); else BBQ.drawFood(c, what, 1, { porkD: 1 });
+      if (what === 'sauce') scene.drawJar(c, 0, 4, 34); else if (what === 'fan') scene.drawFan(c, 0, 4, 34, 0); else BBQ.food(c, what, 1, { porkD: 1 });
     }
     b.hidden = false; b.style.animation = 'none'; void b.offsetWidth; b.style.animation = '';
   }
@@ -185,7 +185,7 @@
       c.save(); c.translate(120, 216); c.scale(1.62, 1.62); BBQ.drawGuest(c, k, { mood: save.guests[k] ? 'happy' : 'idle', plain: true }); c.restore();
       if (!save.guests[k]) { c.globalCompositeOperation = 'source-in'; c.fillStyle = '#d5c6b1'; c.fillRect(0, 0, 240, 220); }
     });
-    $('sheet').querySelectorAll('canvas[data-fav]').forEach((cv) => { const c = cv.getContext('2d'); c.translate(34, 30); c.scale(0.78, 0.78); BBQ.drawFood(c, cv.dataset.fav, 1, {}); });
+    $('sheet').querySelectorAll('canvas[data-fav]').forEach((cv) => { const c = cv.getContext('2d'); c.translate(34, 30); c.scale(0.78, 0.78); BBQ.food(c, cv.dataset.fav, 1, {}); });
   }
 
   const DO = {
@@ -314,7 +314,6 @@
     flip() { A.play('flip'); buzz(10); did('flip'); },
     sauced() { A.play('sauced'); did('sauce'); },
     fan() { A.play('fan'); buzz(6); scene.fanSwing = 1; const G = scene.L.grill; for (let i = 0; i < 8; i++) scene.emit({ type: 'dot', x: G.x + 30 + Math.random() * (G.w - 60), y: G.y + G.h * (0.4 + Math.random() * 0.5), vx: (Math.random() - 0.5) * 40, vy: -70, r: 1.7, life: 0.8, col: '#ffc183' }); did('fan'); },
-    cook(e) { if (e.state === 'burnt') { A.play('burnt'); buzz(24); } },
     arrive() { A.play('arrive'); },
     serve(e) {
       const x = scene.L.seats[e.seat].x, y = headY();
@@ -323,7 +322,7 @@
       scene.hearts(x, y - 34, e.hearts + e.bonus);
       A.play(e.hearts === 3 ? 'perfect' : 'good', e.combo); buzz(e.hearts === 3 ? [12, 30, 22] : 14); hud(); did('serve');
     },
-    refuse(e) { refuse(e.seat, e.why); },
+    refuse(e) { refuse(e.seat, e.why); if (e.why === 'burnt') burnt = e.item; },
     full(e) { A.play('full'); save.guests[e.guest.kind] = (save.guests[e.guest.kind] || 0) + 1; store(); },
     leave() { A.play('leave'); hud(); },
     merge(e) { A.play('merge'); buzz(14); const s = scene.L.slots[e.item.slot]; scene.burst(s.x, s.y, 10, '#fbe6bb'); did('sandwich'); },
@@ -344,7 +343,8 @@
     }, 700);
   }
 
-  // ---- 第一次玩的手勢提示 ----
+  // ---- 第一次玩的手勢提示：只教動作，不指出什麼時候烤好 ----
+  let burnt = null;                                           // 端了焦掉的才教丟掉
   const NEED = { place: 2, flip: 2, serve: 2, sauce: 1, fan: 2, sandwich: 1, trash: 1 };
   const learnt = (k) => (save.taught[k] || 0) >= NEED[k];
   function did(k) { if (!learnt(k)) { save.taught[k] = (save.taught[k] || 0) + 1; store(); } }
@@ -355,13 +355,14 @@
     const want = [];
     game.seats.forEach((g, seat) => { if (g && g.state === 'waiting') g.order.forEach((o) => { if (!o.done) want.push({ o, seat }); }); });
     const mid = { x: L.cx, y: L.grill.y + 2 }, low = { x: L.cx, y: L.grill.y + L.grill.h + 2 };
-    if (!learnt('trash')) { const b = items.find((i) => game.verdict(i) === 'burnt'); if (b) return { a: S(b), b: L.tools.bin, text: '焦掉的丟進桶子', at: mid }; }
-    if (!learnt('serve')) for (const w of want) { const it = items.find((i) => i.type === w.o.type && game.hearts(i) === 3 && (!w.o.sauce || i.sauce >= 0.5)); if (it) return { a: S(it), b: { x: L.seats[w.seat].x, y: L.table - 34 }, text: '端給客人', at: low }; }
-    if (!learnt('flip')) { const it = items.find((i) => i.flip <= 0 && BBQ.quality(i.d[i.down]) === 'good' && i.d[1 - i.down] < BBQ.RAW); if (it) return { a: S(it), text: '點一下翻面', at: { x: S(it).x, y: S(it).y - 52 } }; }
+    const both = (i) => i.d[0] > 0 && i.d[1] > 0;             // 翻過面了
+    if (!learnt('trash') && items.includes(burnt)) return { a: S(burnt), b: L.tools.bin, text: '焦掉的丟進桶子', at: mid };
+    if (!learnt('flip')) { const it = items.find((i) => i.flip <= 0 && !both(i)); if (it) return { a: S(it), text: '烤上色，點一下翻面', at: { x: S(it).x, y: S(it).y - 52 } }; }
+    if (!learnt('serve')) for (const w of want) { const it = items.find((i) => i.type === w.o.type && both(i) && (!w.o.sauce || i.sauce >= 0.5)); if (it) return { a: S(it), b: { x: L.seats[w.seat].x, y: L.table - 34 }, text: '兩面都上色，端給客人', at: low }; }
     if (!learnt('place') && want.length && !items.length) { const p = L.plates.find((q) => q.type === want[0].o.type); if (p) return { a: p, b: L.slots[5], text: '拖到烤網上', at: mid }; }
     if (!learnt('sauce') && L.tools.sauce) { const w = want.find((x) => x.o.sauce), it = w && items.find((i) => i.type === w.o.type && i.sauce < 0.5); if (it) return { a: L.tools.sauce, b: { x: S(it).x + 14, y: S(it).y }, text: '沾醬刷一刷', at: mid }; }
     if (!learnt('fan') && L.tools.fan && game.fire < 0.72) return { a: L.tools.fan, text: '火小了，搧一搧', at: { x: L.tools.fan.x, y: L.tools.fan.y - 56 } };
-    if (!learnt('sandwich') && want.some((w) => w.o.type === 'sandwich')) { const a = items.find((i) => i.type === 'pork' && game.hearts(i)), b = items.find((i) => i.type === 'toast' && game.hearts(i)); if (a && b) return { a: S(a), b: S(b), text: '把肉疊到吐司上', at: mid }; }
+    if (!learnt('sandwich') && want.some((w) => w.o.type === 'sandwich')) { const a = items.find((i) => i.type === 'pork' && both(i)), b = items.find((i) => i.type === 'toast' && both(i)); if (a && b) return { a: S(a), b: S(b), text: '烤好的肉疊到吐司上', at: mid }; }
     return null;
   }
 
@@ -381,14 +382,14 @@
       scene.step(dt);
     }
     scene.draw(hint());
-    A.frame(game.slots.filter((i) => i && !game.held.has(i)).length, view === 'play');
+    A.frame(game.slots.reduce((n, i) => n + (i && !game.held.has(i) ? 0.6 + Math.min(1, i.d[i.down]) * 0.6 : 0), 0), view === 'play');
   }
 
   let rt;
   addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { scene.resize(); sizes(); }, 60); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && view === 'play' && !game.over) goBack(); A.sleep(document.hidden); });
 
-  if (document.fonts && document.fonts.load) document.fonts.load('17px Huninn', '剛好吃還可以沒熟焦掉了不是這個要刷醬烤網滿連續次拖到上點一下翻面端給客人的丟進桶子沾火小搧把肉疊吐司0123456789').catch(() => {});
+  if (document.fonts && document.fonts.load) document.fonts.load('17px Huninn', '剛好吃還可以沒熟焦掉了不是這個要刷醬烤網滿連續次拖到上點一下翻面端給客人的丟進桶子沾火小搧把肉疊吐司兩面都烤上色，0123456789').catch(() => {});
   BBQ.app = { get game() { return game; }, get view() { return view; }, get save() { return save; }, scene, hint };
   boot();
   requestAnimationFrame(frame);
